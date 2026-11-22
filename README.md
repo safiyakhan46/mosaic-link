@@ -1,87 +1,71 @@
-# mosaic-link — rebuilding one patient's history from scattered records
+# MOSAIC-Link: rebuilding one patient's history from scattered records
 
+[![Live demo](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://mosaic-demo.streamlit.app)
 ![tests](https://github.com/safiyakhan46/mosaic-link/actions/workflows/tests.yml/badge.svg)
 
-**▶ Live MOSAIC capstone demo:** https://mosaic-demo.streamlit.app · Module 1 (this repo, interactive, synthetic patients) + Module 2 pilot results ([mosaic](https://github.com/safiyakhan46/mosaic))
+**Module 1 of [MOSAIC](https://github.com/safiyakhan46/mosaic)**, my capstone on whether a patient's longitudinal history improves prediction of deterioration. This repo reconstructs that history across providers. The [live demo](https://mosaic-demo.streamlit.app) runs it interactively and also shows Module 2's prediction pilot results.
 
-![App](docs/app_screenshot.png)
+![MOSAIC capstone demo](docs/app_screenshot.png)
 
-A patient seen at four providers has four records, each with its own MRN and its own spelling of the name: *Mohammed Al Qahtani* at one site, *Muhammad Alqahtani* at another, with day and month swapped at a third. A clinician at any one site sees only part of the story.
+## The problem
+A patient seen at four providers has four records, each with its own record number and its own spelling: *Mohammed Al Qahtani* at one site, *Muhammad Alqahtani* at another, with day and month swapped at a third. A clinician at any one site sees only part of the story.
 
-**mosaic-link** reads standard **FHIR R4** data, simulates this fragmentation, and reconstructs each patient with a **from-scratch Fellegi–Sunter probabilistic linker** (EM-estimated weights). It then exports the result in the timeline schema of [MOSAIC](https://github.com/safiyakhan46/mosaic), where it will serve as MOSAIC's data-ingestion layer.
+MOSAIC-Link reads **FHIR R4** data, simulates this fragmentation, and reconstructs each patient with a **Fellegi–Sunter probabilistic linker built from scratch**. It then exports the linked history in MOSAIC's timeline format.
 
-## Headline (600 synthetic patients → 1,596 site records)
+## Results
+600 synthetic patients, split into 1,596 site records:
+
 | | Site alone | Exact-match linkage | **Probabilistic linkage** |
 | --- | ---: | ---: | ---: |
-| Prior history visible at an emergency/inpatient visit | 40% | 67% | **99%** |
-| Acute visits where < half of history is visible | 56% | 28% | **1%** |
-| Pairwise precision / recall | n/a | 1.00 / 0.46 | **1.00 / 0.99** |
+| Prior history visible at an emergency or inpatient visit | 40% | 67% | **99%** |
+| Acute visits where less than half of history is visible | 56% | 28% | **1%** |
+| Precision / recall of links | n/a | 1.00 / 0.46 | **1.00 / 0.99** |
 
 ![History completeness](reports/figures/03_history_completeness.png)
-![Example](reports/figures/05_example_patient.png)
 
-Robustness: as every error rate is multiplied ×3, F1 falls from 0.99 to 0.90 for probabilistic linkage and from 0.63 to 0.26 for exact matching. The cost is precision: false merges rise from 1 to 36 clusters, which a production system would send to human review.
+**Robustness.** With every error rate tripled, F1 falls from 0.99 to 0.90 for probabilistic linkage and from 0.63 to 0.26 for exact matching. The cost is precision: clusters that wrongly merge two people rise from 1 to 36, which a production system would route to human review.
 
-![Stress](reports/figures/04_stress.png)
+![Stress test](reports/figures/04_stress.png)
 
-## Pipeline
-```
-FHIR R4 Bundles ──► ingest.py ──► fragment.py ───────────► link.py ─────────────────► evaluate.py
-(Synthea or       patients,      one record per          normalise → block →        precision/recall,
- fhirgen.py)      encounters,    (patient, site), noisy   compare → EM weights →     history completeness,
-                  labs, dx, meds demographics, MRNs       cluster (1 record/site)    stress test
-                                                                    └──► timeline.py ──► MOSAIC schema
-```
+## How it works
+| Step | File | What it does |
+| --- | --- | --- |
+| 1. Generate | `fhirgen.py` | Synthetic FHIR R4 Bundles in Synthea's format (schema-validated in tests), with Gulf, South Asian and English names. |
+| 2. Ingest | `ingest.py` | FHIR JSON → tables. Also reads real Synthea output. |
+| 3. Fragment | `fragment.py` | One record per patient per site, each with its own record number and independent errors: transliterations, nicknames, "Al" prefixes, typos, swapped day/month, moves, missing phone numbers. The true identity is stored separately. |
+| 4. Link | `link.py` | Blocking on 4 keys → field comparisons (Jaro–Winkler, date-swap detection) → match weights learned without labels (EM) → clustering that never puts two records from one site in the same patient. Includes an exact-match baseline. |
+| 5. Evaluate | `evaluate.py` | Precision, recall, F1, wrong merges, and **history completeness**: how much of a patient's earlier care is visible at each acute visit. |
+| 6. Export | `timeline.py` | Writes the linked history in MOSAIC's timeline schema. |
 
-| Step | What it does |
-| --- | --- |
-| `fhirgen.py` | Synthetic FHIR R4 Bundles in Synthea's shape (validated against the R4B schema in tests). Gulf, South Asian and English names, so the linker sees transliteration variation. |
-| `ingest.py` | FHIR JSON → tables. Handles `urn:uuid` and conditional `Organization?identifier=` references, digits in Synthea names, R4 and R5 `Encounter.class`. |
-| `fragment.py` | Splits each patient by provider. Each site gets its own MRN and independent data-entry errors: transliteration and nicknames, typos, "Al" prefix variants, day/month swaps, moves, missing phone. Truth is stored separately. |
-| `link.py` | Blocking on 4 keys; field comparison levels (Jaro–Winkler, DOB swap detection, "Al"-stripped family names); u-probabilities from random pairs, m and the match prior by EM; greedy clustering that never puts two records from one site together. Deterministic baseline included. |
-| `evaluate.py` | Pairwise P/R/F1, blocking recall, fully reconstructed patients, false merges, and **history completeness**: the share of a patient's earlier encounters visible at each acute visit. |
-| `timeline.py` | Exports `subject_id, hadm_id, event_time, event_type, code, value, site`, matching MOSAIC `src/timeline.py`. |
+![Example patient](reports/figures/05_example_patient.png)
 
-## Web demo (`app.py`)
-Interactive Streamlit app. You can change the population size, data-entry noise and match threshold; inspect any reconstructed patient (each site's spelling, a ground-truth check, and the merged timeline); compare exact and probabilistic linkage; see the weights learned by EM; download the MOSAIC-format timeline; or **upload your own Synthea FHIR bundles**.
-```bash
-streamlit run app.py
-```
-
-### Deploy (Streamlit Community Cloud, free, about 10 minutes)
-1. Push this repo to GitHub as `mosaic-link` (public).
-2. Go to share.streamlit.io → sign in with GitHub → **Create app** → *Deploy a public app from GitHub*.
-3. Repository `safiyakhan46/mosaic-link`, branch `main`, main file `app.py`.
-4. **Advanced settings** → Python 3.12. Custom subdomain: `mosaic-demo` (if that is taken, pick another and update the link above).
-5. Deploy. The first build takes 2–4 minutes. Free apps sleep after a few days without visits; the first visitor after that waits about 30 s.
-
-## Quick start
+## Run it
 ```bash
 pip install -r requirements.txt pytest
-pytest -q                  # 11 tests incl. 3 headless app runs, ~40 s
-python run_link.py         # generates synthetic FHIR if data/fhir is empty, ~20 s
+pytest -q                  # 11 tests, including 3 headless runs of the app
+python run_link.py         # full pipeline and figures (~20 s)
+streamlit run app.py       # the web demo, locally
 ```
 
-### On real Synthea output
+**With real Synthea data** (Java 17+, [Synthea release jar](https://github.com/synthetichealth/synthea/releases)):
 ```bash
-# Java 17+; synthea-with-dependencies.jar from github.com/synthetichealth/synthea/releases
 java -jar synthea-with-dependencies.jar -p 1000 -s 42 --exporter.years_of_history=10 Massachusetts
 python run_link.py --fhir output/fhir
 ```
-Synthea assigns real-world-like provider organisations, so the fragmentation pattern comes from Synthea itself. Note that Synthea's names are English-language and carry no transliteration variants.
+Synthea's names are English-language, so transliteration variants appear only in the synthetic generator.
 
-## Honest limitations
-- **The noise model is mine.** Results depend on the error rates in `config.yaml`; the stress test shows how they degrade. Real error rates should be measured on real registration data before any claim about deployment.
-- Small name pool: realistic namesakes appear, but less often than in a city of millions. Blocking on soundex + birth year would create far more candidates at scale.
-- No national ID field. In Saudi Arabia a national ID or Iqama number would dominate linkage where present; this project models the cases where it is missing or mistyped.
-- Precision at high noise is the weak point. Next steps: a review band between two thresholds, and cluster-level checks.
+## Limitations
+- **The error rates are simulated**, set in `config.yaml`. The stress test shows how results degrade, but real rates would need to be measured on real registration data before any claim about deployment.
+- **No national ID field.** In Saudi Arabia, a national ID or Iqama number would dominate linkage wherever it is present. This project models the cases where it is missing or mistyped.
+- **Small name pool.** Larger populations would produce more namesakes and more candidate pairs.
+- **Precision drops at high noise.** The next step is a human-review band between two thresholds.
 
-## Data
-All data is synthetic and generated from a seed. No real patients; nothing in `data/` is committed.
+All data is synthetic and generated from a seed. No real patients are involved, and nothing in `data/` is committed.
 
-## Next
-- [ ] Run on 1,000+ Synthea patients and add the results.
-- [ ] Feed `reports/mosaic_timeline.csv` into MOSAIC's feature builder: does linkage change deterioration prediction?
-- [ ] Review band (two thresholds) and a short write-up.
+## Roadmap
+- [ ] Results on 1,000+ Synthea patients
+- [ ] Feed the linked timeline into MOSAIC: does linkage change deterioration prediction?
+- [ ] Human-review band and a short write-up
 
-Author: Safiya Salman Khan
+---
+Safiya Salman Khan · [Portfolio](https://safiyakhan.netlify.app) · [LinkedIn](https://www.linkedin.com/in/safiya-salman-khan-573153325/)
