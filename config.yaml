@@ -1,0 +1,25 @@
+# Source of FHIR bundles: a folder of *.json Bundles (Synthea output/fhir works as-is).
+# If the folder is empty or missing, run_link.py generates synthetic bundles first.
+fhir_dir: data/fhir
+generate:
+  n_patients: 600
+  seed: 42
+
+# Fragmentation: each provider site keeps its own copy of the demographics,
+# entered independently, so errors differ per site.
+fragment:
+  seed: 7
+  p_given_variant: 0.25     # transliteration / nickname (Mohammed -> Muhammad, William -> Bill)
+  p_given_typo: 0.08
+  p_family_variant: 0.15    # spacing / prefix variants (Al Qahtani -> Alqahtani)
+  p_family_typo: 0.06
+  p_dob_swap: 0.04          # day and month swapped (03/07 <-> 07/03)
+  p_dob_year_typo: 0.03
+  p_sex_missing: 0.03
+  p_postcode_change: 0.20   # moved house between visits
+  p_phone_missing: 0.30
+  p_phone_change: 0.10
+
+link:
+  match_probability: 0.9    # posterior threshold for accepting a pair
+  em_iterations: 50
