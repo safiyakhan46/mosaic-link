@@ -21,6 +21,8 @@ MOSAIC-Link reads **FHIR R4** data, simulates this fragmentation, and reconstruc
 | Acute visits where less than half of history is visible | 56% | 28% | **1%** |
 | Precision / recall of links | n/a | 1.00 / 0.46 | **1.00 / 0.99** |
 
+> The [live demo](https://mosaic-demo.streamlit.app) and my portfolio quote **41%, 70% and 99.5%** for prior history visible. Those come from the demo's default of 300 synthetic patients; this table uses 600.
+
 ![History completeness](reports/figures/03_history_completeness.png)
 
 **Robustness.** With every error rate tripled, F1 falls from 0.99 to 0.90 for probabilistic linkage and from 0.63 to 0.26 for exact matching. The cost is precision: clusters that wrongly merge two people rise from 1 to 36, which a production system would route to human review.
