@@ -246,7 +246,7 @@ with tab5:
     k2.metric("AUPRC, with cross-visit history", "0.475")
     k2.caption("Δ +0.099 · patient-bootstrap 95% CI −0.010 to +0.185")
     k3.metric("Discharges confidently ruled out", "18% → 28%")
-    k3.caption("at a guaranteed 90% coverage (conformal prediction)")
+    k3.caption("at a target 90% coverage (conformal prediction)")
     st.info("**Honest reading:** the gain is consistently positive (96% of bootstrap resamples) but not yet "
             "conclusive with 95 patients. Full MIMIC-IV access (in progress) is the next step.")
     pilot = Path(__file__).parent / "docs" / "mosaic_pilot"
